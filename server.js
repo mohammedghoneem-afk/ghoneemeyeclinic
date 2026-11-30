@@ -107,6 +107,14 @@ function normalizePhone(raw) {
   return d.length >= 8 && d.length <= 15 ? d : null;
 }
 
+// ---------- changing an appointment ----------
+const normName = n => String(n || '').toLowerCase().replace(/[\u064B-\u065F\u0640]/g, '').replace(/[أإآ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه').trim().split(/\s+/)[0] || '';
+function moveAppt(a, branchId, date, day) {
+  (a.history = a.history || []).push({ at: new Date().toISOString(), fromBranch: a.branch, fromDate: a.date });
+  a.branch = branchId; a.date = date; a.sessionStart = day.start; a.sessionEnd = day.end;
+  a.reminderAt = null; a.manualOpen = false; a.rescheduledAt = new Date().toISOString();
+}
+
 // ---------- WhatsApp messages (used for prefilled staff links, and for the API when enabled) ----------
 const clinicName = lang => cfg.clinic.name[lang] || cfg.clinic.name.en;
 const fmtDate = (date, lang) => new Intl.DateTimeFormat(lang === 'ar' ? 'ar-EG' : 'en-GB',
@@ -196,7 +204,7 @@ async function tick() {
           else { a.reminderAt = new Date().toISOString(); save(); await sendWhatsApp(a, 'reminder'); }
         }
         // After the clinic session ends (+grace), anyone not marked "attended" is flagged as missed.
-        if (au.autoMarkMissed && !closed && now >= end + au.missedGraceMinutes) {
+        if (au.autoMarkMissed && !closed && !a.manualOpen && now >= end + au.missedGraceMinutes) {
           a.status = 'missed'; a.missedAt = new Date().toISOString(); save();
           await recontact(a);
         }
@@ -324,6 +332,29 @@ async function api(req, res, url) {
     return send(res, 201, { ok: true, appointment: { date, start: day.start, end: day.end, branch: branch.id, name } });
   }
 
+  if (req.method === 'POST' && (p === '/api/change/lookup' || p === '/api/change')) {
+    if (rateLimited('change:' + clientIp(req), 30, 3600000)) return send(res, 429, { error: 'rate_limited' });
+    let b; try { b = await readBody(req); } catch (_) { return send(res, 400, { error: 'bad_request' }); }
+    const phone = normalizePhone(b.phone), nm = normName(b.name), today = nowLocal().date;
+    if (!phone || !nm) return send(res, 400, { error: 'invalid' });
+    const mine = db.appointments.filter(a => a.phone === phone && normName(a.name) === nm && a.status === 'booked' && a.date >= today);
+    if (p === '/api/change/lookup')
+      return send(res, 200, { appointments: mine.sort((x, y) => x.date.localeCompare(y.date)).map(a => ({ token: a.token, branch: a.branch, date: a.date, start: a.sessionStart, end: a.sessionEnd })) });
+    const a = mine.find(x => x.token === b.token);
+    if (!a) return send(res, 404, { error: 'not_found' });
+    if (b.cancel === true) { a.status = 'cancelled'; a.cancelledBy = 'patient'; save(); return send(res, 200, { ok: true, cancelled: true }); }
+    const branch = branchOf(b.branch), date = String(b.date || '');
+    if (!branch || !validDate(date)) return send(res, 400, { error: 'invalid' });
+    if (branch.id === a.branch && date === a.date) return send(res, 409, { error: 'same_day' });
+    const day = bookableDays(branch.id).find(d => d.date === date);
+    if (!day) return send(res, 409, { error: 'day_unavailable' });
+    if (day.full) return send(res, 409, { error: 'day_full' });
+    if (db.appointments.some(x => x !== a && x.phone === phone && x.branch === branch.id && x.date === date && x.status === 'booked'))
+      return send(res, 409, { error: 'already_booked' });
+    moveAppt(a, branch.id, date, day); save();
+    return send(res, 200, { ok: true, appointment: { date, start: day.start, end: day.end, branch: branch.id, name: a.name } });
+  }
+
   // ----- staff -----
   if (p.startsWith('/api/admin/')) {
     if (!adminAuth(req, res)) return;
@@ -350,7 +381,7 @@ async function api(req, res, url) {
       if (i < 0) return send(res, 404, { error: 'not_found' });
       db.closures.splice(i, 1); save(); return send(res, 200, { ok: true });
     }
-    const m = p.match(/^\/api\/admin\/appointments\/([\w-]+)(\/recontact|\/contacted|\/reminded)?$/);
+    const m = p.match(/^\/api\/admin\/appointments\/([\w-]+)(\/recontact|\/contacted|\/reminded|\/reschedule)?$/);
     if (m && req.method === 'POST') {
       const a = db.appointments.find(x => x.id === m[1]);
       if (!a) return send(res, 404, { error: 'not_found' });
@@ -367,8 +398,19 @@ async function api(req, res, url) {
         save(); return send(res, 200, { ok: true });
       }
       let b; try { b = await readBody(req); } catch (_) { return send(res, 400, { error: 'bad_request' }); }
+      if (m[2] === '/reschedule') { // staff moves a booking to another branch/day (full-day limits are ignored for staff)
+        const branch = branchOf(b.branch), date = String(b.date || '');
+        if (!branch || !validDate(date)) return send(res, 400, { error: 'invalid' });
+        const day = bookableDays(branch.id).find(d => d.date === date);
+        if (!day) return send(res, 409, { error: 'day_unavailable' });
+        if (branch.id === a.branch && date === a.date) return send(res, 409, { error: 'same_day' });
+        moveAppt(a, branch.id, date, day);
+        if (a.status === 'missed' || a.status === 'cancelled') { a.status = 'booked'; a.recovered = false; }
+        save(); return send(res, 200, { ok: true, appointment: publicAppt(a) });
+      }
       if (!['booked', 'attended', 'missed', 'cancelled'].includes(b.status)) return send(res, 400, { error: 'bad_status' });
       a.status = b.status;
+      a.manualOpen = b.status === 'booked'; // undone by staff: don't auto-mark it as missed
       if (b.status === 'missed' && !a.missedAt) a.missedAt = new Date().toISOString();
       save();
       if (b.status === 'missed' && !a.recontactCount) await recontact(a); // no-op while WhatsApp API is off

@@ -44,6 +44,22 @@ header .wrap{display:flex;align-items:center;justify-content:space-between;heigh
 .social{display:flex;gap:8px;flex-wrap:wrap}
 .social a{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:99px;padding:6px 16px;font-size:.92rem;font-weight:600;text-decoration:none;color:var(--brand);background:var(--card)}
 .social a:hover{background:var(--accent)}
+.chg-card{display:flex;gap:16px;align-items:center;justify-content:space-between;flex-wrap:wrap;background:var(--card);border:1px dashed var(--brand);border-radius:18px;padding:18px 20px}
+.chg-card h3{margin:0;font-size:1.05rem}.chg-card p{margin:4px 0 0;color:var(--muted);font-size:.93rem}
+.modal{position:fixed;inset:0;z-index:200;background:rgba(8,30,52,.55);display:flex;align-items:flex-end;justify-content:center;padding:0}
+.modal[hidden]{display:none}
+.mbox{position:relative;background:#fff;width:100%;max-width:560px;max-height:92vh;overflow:auto;border-radius:22px 22px 0 0;padding:22px 18px 26px}
+@media(min-width:640px){.modal{align-items:center;padding:20px}.mbox{border-radius:22px}}
+.mx{position:absolute;top:10px;inset-inline-end:12px;border:0;background:#eef3f8;width:34px;height:34px;border-radius:50%;font-size:22px;line-height:1;cursor:pointer}
+.mbox h3{margin:0 40px 12px 0;font-size:1.15rem}[dir=rtl] .mbox h3{margin:0 0 12px 40px}
+.mbox label{display:block;font-weight:600;margin:12px 0 6px;font-size:.93rem}
+.mbox input{width:100%;font:inherit;padding:12px;border:1px solid var(--line);border-radius:12px}
+.mbox .merr{color:#b42318;min-height:1.2em;margin:8px 0 0;font-size:.92rem}
+.mbox .mrow{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
+.mbox .bk{border:1px solid var(--line);border-radius:14px;padding:12px 14px;margin-top:10px}
+.mbox .bk b{display:block}.mbox .bk small{color:var(--muted)}
+.mbox .bopts{display:grid;gap:8px;margin-top:8px}.mbox .ddays{display:grid;grid-template-columns:repeat(auto-fill,minmax(76px,1fr));gap:8px;margin-top:8px}
+.mbox .okmsg{background:#e8f7ee;border-radius:14px;padding:14px;margin-top:6px}
 .svcs{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px}
 .svc{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:20px}
 .svc h3{margin:0;font-size:1.05rem;line-height:1.5}
@@ -137,6 +153,7 @@ footer .wrap{display:flex;flex-wrap:wrap;gap:20px 40px;justify-content:space-bet
     <div class="cta">
       <a class="btn btn-primary" href="#book" data-i="bookNow"></a>
       <a class="btn btn-ghost" id="waCta" target="_blank" rel="noopener" data-i="chatWa"></a>
+      <button class="btn btn-ghost" type="button" data-chg data-i="chg_btn"></button>
     </div>
   </div>
   <div class="portrait"><img id="heroImg" alt="" hidden></div>
@@ -195,6 +212,11 @@ footer .wrap{display:flex;flex-wrap:wrap;gap:20px 40px;justify-content:space-bet
     <a class="btn btn-primary" id="doneWa" target="_blank" rel="noopener" data-i="doneWa" style="margin-inline-end:8px"></a><button class="btn btn-ghost" id="again" type="button" data-i="another"></button>
   </div>
 </div></section>
+<section id="changeSec"><div class="wrap"><div class="chg-card">
+  <div><h3 data-i="chg_title"></h3><p data-i="chg_sub"></p></div>
+  <button class="btn btn-ghost" type="button" data-chg data-i="chg_btn"></button>
+</div></div></section>
+<div class="modal" id="chgModal" hidden><div class="mbox" role="dialog" aria-modal="true"><button class="mx" type="button" id="chgX" aria-label="Close">×</button><div id="chgBody"></div></div></div>
 <section id="videos" hidden><div class="wrap"><h2 data-i="videosTitle"></h2><div class="vlist" id="videosGrid"></div></div></section>
 <section id="gallery" hidden><div class="wrap"><h2 data-i="galleryTitle"></h2><div class="gallery" id="galleryGrid"></div></div></section>
 </main>
@@ -366,6 +388,83 @@ $('again').onclick=()=>{$('success').style.display='none';$('form').style.displa
   applyLang();
   if(selBranch) loadDays();
 })();
+</script>
+<script>
+/* ---- change / cancel my booking (patient side) ---- */
+Object.assign(I18N.ar,{chg_btn:"تعديل موعدي",chg_title:"عندك حجز بالفعل؟",chg_sub:"غيّر الفرع أو اليوم، أو ألغِ حجزك بسهولة."});
+Object.assign(I18N.en,{chg_btn:"Change my appointment",chg_title:"Already booked?",chg_sub:"Change your branch or day, or cancel your booking."});
+const CH={
+ ar:{title:"تعديل أو إلغاء حجزك",hint:"اكتب نفس الاسم ورقم الواتساب المسجلين في الحجز.",name:"الاسم",phone:"رقم الواتساب",find:"ابحث عن حجزي",none:"لم نجد حجزاً قادماً بهذه البيانات. تأكد من الاسم والرقم.",yours:"حجوزاتك القادمة",change:"تغيير الموعد",cancel:"إلغاء الحجز",sure:"هل تريد إلغاء هذا الحجز؟",pickNew:"اختر الفرع واليوم الجديد",branch:"الفرع",day:"اليوم",confirm:"تأكيد التغيير",back:"رجوع",close:"إغلاق",warn:"تأكد من اختيار الفرع الصحيح واليوم الصحيح.",need:"اختر الفرع واليوم الجديد.",done:"تم تغيير موعدك ✅",cancelled:"تم إلغاء حجزك.",newis:"موعدك الجديد:",loading:"جاري التحميل…",nodays:"لا توجد أيام متاحة في هذا الفرع حالياً.",full:"مكتمل",
+  e_day_unavailable:"عذراً، هذا اليوم لم يعد متاحاً. اختر يوماً آخر.",e_day_full:"عذراً، هذا اليوم مكتمل.",e_already_booked:"لديك حجز بالفعل في هذا الفرع في هذا اليوم.",e_same_day:"اخترت نفس الفرع واليوم الحاليين. اختر يوماً مختلفاً.",e_not_found:"لم نجد الحجز.",e_rate_limited:"محاولات كثيرة. حاول لاحقاً.",e_invalid:"البيانات غير صحيحة.",e_net:"تعذر الاتصال. حاول مرة أخرى."},
+ en:{title:"Change or cancel your booking",hint:"Enter the same name and WhatsApp number used for the booking.",name:"Name",phone:"WhatsApp number",find:"Find my booking",none:"We couldn't find an upcoming booking with these details. Check the name and number.",yours:"Your upcoming bookings",change:"Change",cancel:"Cancel booking",sure:"Cancel this booking?",pickNew:"Choose the new branch and day",branch:"Branch",day:"Day",confirm:"Confirm change",back:"Back",close:"Close",warn:"Make sure you choose the correct branch and the correct day.",need:"Please choose the new branch and day.",done:"Your appointment was changed ✅",cancelled:"Your booking was cancelled.",newis:"Your new appointment:",loading:"Loading…",nodays:"No available days at this branch right now.",full:"Full",
+  e_day_unavailable:"Sorry, that day is no longer available. Pick another.",e_day_full:"Sorry, that day is full.",e_already_booked:"You already have a booking at this branch on that day.",e_same_day:"That is the same branch and day as now. Pick a different day.",e_not_found:"Booking not found.",e_rate_limited:"Too many attempts. Try again later.",e_invalid:"Invalid details.",e_net:"Connection problem. Please try again."}};
+const chg={step:'find',name:'',phone:'',list:[],cur:null,br:null,date:null,days:null,err:'',msg:''};
+const cT=k=>CH[lang][k];
+const cDate=d=>new Intl.DateTimeFormat(lang==='ar'?'ar-EG':'en-GB',{weekday:'long',day:'numeric',month:'long',timeZone:'UTC'}).format(new Date(d+'T00:00:00Z'));
+const cBr=id=>{const b=cfg.branches.find(x=>x.id===id);return b?b.name[lang]:id};
+async function cPost(url,body){try{const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});return {ok:r.ok,j:await r.json().catch(()=>({}))}}catch(_){return {ok:false,j:{error:'net'}}}}
+const cErr=j=>cT('e_'+(j&&j.error))||cT('e_net');
+function chgRender(){
+  const m=$('chgModal'); if(m.hidden)return; const B=$('chgBody'); let h='';
+  if(chg.step==='find'){
+    h=`<h3>${esc(cT('title'))}</h3><p class="sub" style="margin:0">${esc(cT('hint'))}</p>
+    <label for="cName">${esc(cT('name'))}</label><input id="cName" autocomplete="name" maxlength="80" value="${esc(chg.name)}">
+    <label for="cPhone">${esc(cT('phone'))}</label><input id="cPhone" type="tel" inputmode="tel" dir="ltr" placeholder="01XXXXXXXXX" value="${esc(chg.phone)}">
+    <div class="merr">${esc(chg.err)}</div><div class="mrow"><button class="btn btn-primary" id="cFind" type="button">${esc(cT('find'))}</button></div>`;
+  }else if(chg.step==='pick'){
+    h=`<h3>${esc(cT('yours'))}</h3>`+chg.list.map((a,i)=>`<div class="bk"><b>${esc(cBr(a.branch))}</b><small>${esc(cDate(a.date))}</small>
+      <div class="mrow"><button class="btn btn-primary" data-ch="${i}" type="button">${esc(cT('change'))}</button><button class="btn btn-ghost" data-cx="${i}" type="button">${esc(cT('cancel'))}</button></div></div>`).join('')
+      +`<div class="merr">${esc(chg.err)}</div><div class="mrow"><button class="btn btn-ghost" id="cBack" type="button">${esc(cT('back'))}</button></div>`;
+  }else if(chg.step==='move'){
+    const days=chg.days;
+    h=`<h3>${esc(cT('pickNew'))}</h3><div class="bk"><small>${esc(cBr(chg.cur.branch))} · ${esc(cDate(chg.cur.date))}</small></div>
+    <p class="merr" style="color:#92400e;min-height:0">⚠️ ${esc(cT('warn'))}</p>
+    <label>${esc(cT('branch'))}</label><div class="bopts">${cfg.branches.map(b=>`<button type="button" class="bopt${b.id===chg.br?' sel':''}" data-cb="${b.id}"><strong>${esc(b.name[lang])}</strong><small>${esc(b.address[lang])}</small></button>`).join('')}</div>
+    <label>${esc(cT('day'))}</label>`+
+    (!chg.br?`<p class="sub" style="margin:0">${esc(t('selectBranchFirst'))}</p>`:days===null?`<p class="sub" style="margin:0">${esc(cT('loading'))}</p>`:!days.length?`<p class="sub" style="margin:0">${esc(cT('nodays'))}</p>`:
+      `<div class="ddays">${days.slice(0,12).map(d=>`<button type="button" class="day${d.date===chg.date?' sel':''}" ${d.full?'disabled':''} data-cd="${d.date}"><small>${d.full?esc(cT('full')):esc(dayName(d.date,'short'))}</small><strong>${new Intl.DateTimeFormat(lang==='ar'?'ar-EG':'en-GB',{day:'numeric',month:'short',timeZone:'UTC'}).format(new Date(d.date+'T00:00:00Z'))}</strong></button>`).join('')}</div>`)+
+    `<div class="merr">${esc(chg.err)}</div><div class="mrow"><button class="btn btn-primary" id="cGo" type="button">${esc(cT('confirm'))}</button><button class="btn btn-ghost" id="cBack2" type="button">${esc(cT('back'))}</button></div>`;
+  }else{
+    h=`<h3>${esc(chg.msg)}</h3>`+(chg.res?`<div class="okmsg"><small>${esc(cT('newis'))}</small><b style="display:block">${esc(cBr(chg.res.branch))}</b>${esc(cDate(chg.res.date))}${chg.res.start?` · ${esc(fmtTime(chg.res.start))} – ${esc(fmtTime(chg.res.end))}`:''}</div>`:'')+`<div class="mrow"><button class="btn btn-primary" id="cClose" type="button">${esc(cT('close'))}</button></div>`;
+  }
+  B.innerHTML=h;
+}
+function chgOpen(){chg.step='find';chg.err='';chg.res=null;$('chgModal').hidden=false;document.body.style.overflow='hidden';chgRender()}
+function chgClose(){$('chgModal').hidden=true;document.body.style.overflow=''}
+document.querySelectorAll('[data-chg]').forEach(b=>b.addEventListener('click',chgOpen));
+$('chgX').onclick=chgClose; $('chgModal').addEventListener('click',e=>{if(e.target===$('chgModal'))chgClose()});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('chgModal').hidden)chgClose()});
+async function chgLoadDays(){chg.days=null;chgRender();try{chg.days=(await (await fetch('/api/days?branch='+chg.br)).json()).days||[]}catch(_){chg.days=[]}chgRender()}
+$('chgBody').addEventListener('click',async e=>{
+  const bt=e.target.closest('button'); if(!bt)return; chg.err='';
+  if(bt.id==='cFind'){
+    chg.name=$('cName').value.trim(); chg.phone=$('cPhone').value.trim();
+    if(chg.name.length<2||chg.phone.replace(/\D/g,'').length<8){chg.err=cT('e_invalid');return chgRender()}
+    bt.disabled=true; const r=await cPost('/api/change/lookup',{name:chg.name,phone:chg.phone});
+    if(!r.ok){chg.err=cErr(r.j);return chgRender()}
+    chg.list=r.j.appointments||[]; if(!chg.list.length){chg.err=cT('none');return chgRender()}
+    chg.step='pick'; return chgRender();
+  }
+  if(bt.id==='cBack'){chg.step='find';return chgRender()}
+  if(bt.id==='cBack2'){chg.step='pick';return chgRender()}
+  if(bt.id==='cClose')return chgClose();
+  if(bt.dataset.ch!==undefined){chg.cur=chg.list[+bt.dataset.ch];chg.br=null;chg.date=null;chg.days=null;chg.step='move';return chgRender()}
+  if(bt.dataset.cx!==undefined){
+    const a=chg.list[+bt.dataset.cx]; if(!confirm(cT('sure')+'\n'+cBr(a.branch)+' · '+cDate(a.date)))return;
+    const r=await cPost('/api/change',{name:chg.name,phone:chg.phone,token:a.token,cancel:true});
+    if(!r.ok){chg.err=cErr(r.j);return chgRender()}
+    chg.step='done';chg.msg=cT('cancelled');chg.res=null;return chgRender();
+  }
+  if(bt.dataset.cb){chg.br=bt.dataset.cb;chg.date=null;return chgLoadDays()}
+  if(bt.dataset.cd){chg.date=bt.dataset.cd;return chgRender()}
+  if(bt.id==='cGo'){
+    if(!chg.br||!chg.date){chg.err=cT('need');return chgRender()}
+    bt.disabled=true; const r=await cPost('/api/change',{name:chg.name,phone:chg.phone,token:chg.cur.token,branch:chg.br,date:chg.date});
+    if(!r.ok){chg.err=cErr(r.j);if(r.j&&(r.j.error==='day_unavailable'||r.j.error==='day_full'))return chgLoadDays();return chgRender()}
+    chg.step='done';chg.msg=cT('done');chg.res=r.j.appointment;return chgRender();
+  }
+});
+{const _al=applyLang; applyLang=function(){_al.apply(this,arguments);chgRender()}}
 </script>
 </body>
 </html>

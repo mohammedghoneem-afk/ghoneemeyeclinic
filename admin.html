@@ -23,6 +23,10 @@ h1{font-size:1.3rem;margin:0}
 .vac .bar{margin:12px 0 6px}.cmsg{font-size:.88rem;margin:4px 0;color:var(--muted)}
 .crow{display:flex;gap:10px;justify-content:space-between;align-items:center;flex-wrap:wrap;padding:8px 0;border-top:1px solid var(--line);font-size:.9rem}
 .badge.b-closed{background:#fde8e8;color:#9b1c1c}
+.modal{position:fixed;inset:0;z-index:200;background:rgba(8,30,52,.55);display:flex;align-items:center;justify-content:center;padding:16px}.modal[hidden]{display:none}
+.mbox{background:#fff;width:100%;max-width:460px;max-height:90vh;overflow:auto;border-radius:18px;padding:18px}.mbox h3{margin:0 0 8px}
+.mbox label{display:grid;gap:4px;margin:10px 0;font-size:.88rem;color:var(--muted)}.mbox select{font:inherit;padding:10px;border:1px solid var(--line);border-radius:10px;background:#fff}
+.mrow{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
 .grp{font-size:1rem;margin:16px 0 8px;color:var(--brand)}
 .tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}
 .tab,button.act{font:inherit;border:1px solid var(--line);background:#fff;border-radius:10px;padding:7px 12px;cursor:pointer;color:inherit;text-decoration:none;font-size:.88rem;display:inline-block}
@@ -58,6 +62,7 @@ button.act.danger{color:var(--err)}
     <div><span class="pill" id="mode"></span> <button class="act" id="refresh">Refresh</button> <button class="act" id="out">Sign out</button></div>
   </div>
   <div class="stats" id="stats"></div>
+  <div class="modal" id="mvModal" hidden><div class="mbox"><div id="mvBody"></div></div></div>
   <details class="vac" id="vac">
     <summary>🏖️ Close bookings (vacation / days off) <span id="vacCount" class="pill"></span></summary>
     <div class="bar">
@@ -215,11 +220,49 @@ function render(){
       else if(!x.recovered) btn(x.recontactCount?'Contacted again':'Mark contacted','',async()=>{await call(`/api/admin/appointments/${x.id}/contacted`,{method:'POST',body:'{}'})});
       btn('Attended late','',()=>setStatus(x,'attended'));
     }
+    if(x.status!=='attended') btn('✎ Change appointment','',async()=>{await openMove(x)});
+    if(x.status==='attended') btn('↩ Undo attended','danger',()=>{if(confirm('Undo "Attended" and put this booking back to Booked?'))return setStatus(x,'booked')});
+    if(x.status==='missed') btn('↩ Undo no-show','',()=>{if(confirm('Put this booking back to Booked?'))return setStatus(x,'booked')});
+    if(x.status==='cancelled') btn('↩ Reopen booking','',()=>{if(confirm('Reopen this cancelled booking?'))return setStatus(x,'booked')});
+    const call_=document.createElement('a');call_.className='act';call_.href='tel:+'+x.phone;call_.textContent='📞 Call';act.appendChild(call_);
     const wa=document.createElement('a');wa.className='act'+(x.status==='missed'?' wa':'');wa.target='_blank';wa.rel='noopener';
     wa.href=x.status==='missed'?x.recontactLink:x.chatLink;wa.textContent=x.status==='missed'?'WhatsApp patient (prefilled)':'Open WhatsApp';act.appendChild(wa);
     el.append(left,act); box.appendChild(el);
   }
 }
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let mv=null;
+async function openMove(x){
+  mv={x,branch:x.branch,days:null,date:'',res:null,err:''}; $('mvModal').hidden=false; renderMove(); await loadMoveDays();
+}
+async function loadMoveDays(){
+  mv.days=null; renderMove();
+  try{mv.days=(await (await fetch('/api/days?branch='+mv.branch)).json()).days||[]}catch(_){mv.days=[]}
+  mv.date=''; renderMove();
+}
+function fmtD(d){return new Intl.DateTimeFormat('en-GB',{weekday:'short',day:'numeric',month:'short',year:'numeric',timeZone:'UTC'}).format(new Date(d+'T00:00:00Z'))}
+function renderMove(){
+  const B=$('mvBody'); if($('mvModal').hidden||!mv)return;
+  if(mv.res){B.innerHTML=`<h3>Appointment changed ✅</h3><p>${esc(mv.res.name)}: ${esc(branches[mv.res.branch]||mv.res.branch)}, ${esc(fmtD(mv.res.date))}</p>
+    <div class="mrow"><a class="act wa" target="_blank" rel="noopener" href="${esc(mv.res.reminderLink)}">📲 Tell the patient on WhatsApp</a><button class="act" id="mvClose" type="button">Close</button></div>`;
+    $('mvClose').onclick=closeMove; return}
+  const opts=(mv.days===null?'<option>Loading…</option>':(mv.days.length?'<option value="">Choose a day…</option>':'<option value="">No open days</option>')+(mv.days||[]).map(d=>`<option value="${d.date}"${d.date===mv.date?' selected':''}>${fmtD(d.date)} (${d.start}–${d.end})${d.full?' · full':''}</option>`).join(''));
+  B.innerHTML=`<h3>Change appointment</h3><p class="cmsg">${esc(mv.x.name)} · now: ${esc(branches[mv.x.branch]||mv.x.branch)}, ${esc(fmtD(mv.x.date))}</p>
+   <label>Branch<select id="mvBranch">${data.branches.map(b=>`<option value="${b.id}"${b.id===mv.branch?' selected':''}>${esc(b.name.en)}</option>`).join('')}</select></label>
+   <label>New day<select id="mvDate">${opts}</select></label>
+   <div class="cmsg" style="color:#b42318">${esc(mv.err)}</div>
+   <div class="mrow"><button class="act danger" id="mvGo" type="button">Save new day</button><button class="act" id="mvCancel" type="button">Cancel</button></div>`;
+  $('mvBranch').onchange=e=>{mv.branch=e.target.value;loadMoveDays()};
+  $('mvDate').onchange=e=>{mv.date=e.target.value};
+  $('mvCancel').onclick=closeMove;
+  $('mvGo').onclick=async()=>{
+    if(!mv.date){mv.err='Choose a day first.';return renderMove()}
+    const r=await call('/api/admin/appointments/'+mv.x.id+'/reschedule',{method:'POST',body:JSON.stringify({branch:mv.branch,date:mv.date})});
+    if(!r||!r.ok){mv.err=(r&&r.error==='same_day')?'That is the same branch and day.':'Could not save: '+((r&&r.error)||'error');return renderMove()}
+    mv.res=r.appointment; renderMove(); load();
+  };
+}
+function closeMove(){$('mvModal').hidden=true;mv=null}
 function setStatus(x,status){return call('/api/admin/appointments/'+x.id,{method:'POST',body:JSON.stringify({status})})}
 if(pw) load();
 setInterval(()=>{if(!$('app').hidden)load()},60000);
