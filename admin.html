@@ -27,6 +27,8 @@ h1{font-size:1.3rem;margin:0}
 .mbox{background:#fff;width:100%;max-width:460px;max-height:90vh;overflow:auto;border-radius:18px;padding:18px}.mbox h3{margin:0 0 8px}
 .mbox label{display:grid;gap:4px;margin:10px 0;font-size:.88rem;color:var(--muted)}.mbox select{font:inherit;padding:10px;border:1px solid var(--line);border-radius:10px;background:#fff}
 .mrow{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.daysum{background:#e8f1fa;border-radius:12px;padding:10px 14px;margin-bottom:6px;font-weight:700}
+.no{display:inline-flex;align-items:center;justify-content:center;min-width:26px;height:26px;border-radius:50%;background:var(--brand);color:#fff;font-size:.82rem;font-weight:700;margin-inline-end:8px}.no.off{background:#cbd5e1}
 .grp{font-size:1rem;margin:16px 0 8px;color:var(--brand)}
 .tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}
 .tab,button.act{font:inherit;border:1px solid var(--line);background:#fff;border-radius:10px;padding:7px 12px;cursor:pointer;color:inherit;text-decoration:none;font-size:.88rem;display:inline-block}
@@ -63,6 +65,15 @@ button.act.danger{color:var(--err)}
   </div>
   <div class="stats" id="stats"></div>
   <div class="modal" id="mvModal" hidden><div class="mbox"><div id="mvBody"></div></div></div>
+  <details class="vac" id="pdf">
+    <summary>🖨️ Export a day to PDF</summary>
+    <div class="bar">
+      <label>Branch <select id="pBranch"></select></label>
+      <label>Day <input type="date" id="pDate"></label>
+      <button class="act danger" id="pGo" type="button">Open PDF page</button>
+    </div>
+    <div class="cmsg" id="pMsg">Opens a printable list. In the print window choose "Save as PDF".</div>
+  </details>
   <details class="vac" id="vac">
     <summary>🏖️ Close bookings (vacation / days off) <span id="vacCount" class="pill"></span></summary>
     <div class="bar">
@@ -92,7 +103,7 @@ button.act.danger{color:var(--err)}
 <script>
 const $=id=>document.getElementById(id);
 let barReady=false, pw=sessionStorage.getItem('pw')||'', data=null, tab='today', services={}, branches={};
-const TABS=[['today','Today'],['upcoming','Upcoming'],['missed','Missed'],['recovered','Recovered'],['all','All']];
+const TABS=[['today','Today'],['tomorrow','Tomorrow'],['upcoming','Upcoming'],['missed','Missed'],['recovered','Recovered'],['all','All']];
 
 async function call(path,opts={}){
   const r=await fetch(path,{...opts,headers:{'Content-Type':'application/json','X-Admin-Password':pw}});
@@ -105,7 +116,7 @@ async function load(){
     data=await call('/api/admin/appointments');
     services=Object.fromEntries(data.services.map(s=>[s.id,s.en]));
     branches=Object.fromEntries(data.branches.map(b=>[b.id,b.name.en]));
-    $('login').hidden=true;$('app').hidden=false;if(!barReady){initBar();bindBar();barReady=true}renderClosures();render();
+    $('login').hidden=true;$('app').hidden=false;if(!barReady){initBar();bindBar();initPdf();barReady=true}renderClosures();render();
   }catch(e){
     $('app').hidden=true;$('login').hidden=false;
     $('lerr').textContent=pw?e.message:'';
@@ -117,10 +128,12 @@ $('pw').onkeydown=e=>{if(e.key==='Enter')$('go').click()};
 $('out').onclick=()=>{sessionStorage.removeItem('pw');pw='';location.reload()};
 $('refresh').onclick=load;
 
+const addD=(d,n)=>{const x=new Date(d+'T00:00:00Z');x.setUTCDate(x.getUTCDate()+n);return x.toISOString().slice(0,10)};
 function filtered(){
   const a=data.appointments, today=data.today;
   switch(tab){
     case 'today':return a.filter(x=>x.date===today);
+    case 'tomorrow':return a.filter(x=>x.date===addD(today,1));
     case 'upcoming':return a.filter(x=>x.date>=today&&x.status==='booked');
     case 'missed':return a.filter(x=>x.status==='missed'&&!x.recovered);
     case 'recovered':return a.filter(x=>x.status==='missed'&&x.recovered);
@@ -133,12 +146,43 @@ function view(){
   if(fb) l=l.filter(x=>x.branch===fb);
   if(ff) l=l.filter(x=>x.date>=ff);
   if(ft) l=l.filter(x=>x.date<=ft);
-  const bn=x=>branches[x.branch]||x.branch, byDate=(a,b)=>a.date.localeCompare(b.date)||(a.sessionStart||'').localeCompare(b.sessionStart||'')||String(a.createdAt||'').localeCompare(String(b.createdAt||''));
+  const bn=x=>branches[x.branch]||x.branch, byDate=(a,b)=>a.date.localeCompare(b.date)||bn(a).localeCompare(bn(b))||String(a.createdAt||'').localeCompare(String(b.createdAt||''));
   l=[...l];
   if(fs==='dateAsc') l.sort(byDate); else if(fs==='dateDesc') l.sort((a,b)=>byDate(b,a));
   else l.sort((a,b)=>bn(a).localeCompare(bn(b))||byDate(a,b));
   return l;
 }
+function initPdf(){
+  const s=$('pBranch'); s.innerHTML='<option value="all">All branches (one page each)</option>'+data.branches.map(b=>`<option value="${b.id}">${b.name.en}</option>`).join('');
+  if(!$('pDate').value) $('pDate').value=addD(data.today,1);
+}
+$('pGo').onclick=async()=>{
+  const date=$('pDate').value, br=$('pBranch').value; if(!date){$('pMsg').textContent='Choose a day first.';return}
+  const w=window.open('','_blank'); if(!w){$('pMsg').textContent='Your browser blocked the new window. Allow pop-ups for this site and try again.';return}
+  w.document.write('<p style="font-family:sans-serif;padding:20px">Preparing…</p>');
+  let cn='Clinic'; try{const c=await (await fetch('/api/config')).json(); cn=(c.clinic&&c.clinic.name&&c.clinic.name.en)||cn; var cna=(c.clinic&&c.clinic.name&&c.clinic.name.ar)||''}catch(_){var cna=''}
+  const ids=br==='all'?data.branches.map(b=>b.id):[br], pages=[]; let total=0;
+  for(const id of ids){
+    const rows=data.appointments.filter(x=>x.date===date&&x.branch===id&&x.status!=='cancelled').sort((a,b)=>String(a.createdAt||'').localeCompare(String(b.createdAt||'')));
+    if(br==='all'&&!rows.length) continue; total+=rows.length;
+    const b=data.branches.find(y=>y.id===id), ses=rows[0]?`${rows[0].sessionStart}–${rows[0].sessionEnd}`:'';
+    pages.push(`<section><header><div><h1>${esc(cn)}</h1><div class="ar">${esc(cna)}</div></div><div class="r"><b>${esc(b.name.en)}</b><br>${esc(b.name.ar)}<br>${esc(fmtD(date))}${ses?' · '+ses:''}</div></header>
+    <div class="cnt">Total reservations: <b>${rows.length}</b></div>
+    <table><thead><tr><th>#</th><th>Name</th><th>Phone</th><th>Visit</th><th>Notes</th><th>Status</th><th>✓</th></tr></thead><tbody>${rows.length?rows.map((x,i)=>`<tr><td>${i+1}</td><td dir="auto">${esc(x.name)}</td><td dir="ltr">+${esc(x.phone)}</td><td>${esc(services[x.service]||x.service)}</td><td dir="auto">${esc(x.notes||'')}</td><td>${esc(x.status)}</td><td class="bx"></td></tr>`).join(''):'<tr><td colspan="7" class="none">No reservations</td></tr>'}</tbody></table></section>`);
+  }
+  if(!pages.length) pages.push(`<section><header><div><h1>${esc(cn)}</h1></div><div class="r">${esc(fmtD(date))}</div></header><p class="none">No reservations for this day.</p></section>`);
+  w.document.open(); w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Reservations ${date}</title><style>
+  @page{size:A4;margin:14mm}body{font-family:system-ui,'Segoe UI',Arial,sans-serif;color:#10283c;margin:0;padding:16px}
+  section{page-break-after:always}section:last-child{page-break-after:auto}
+  header{display:flex;justify-content:space-between;align-items:flex-start;border-bottom:3px solid #0a5c99;padding-bottom:10px;margin-bottom:10px}
+  h1{margin:0;font-size:20px}.ar{color:#555;margin-top:2px}.r{text-align:right;font-size:14px;line-height:1.5}.cnt{margin:8px 0 10px;font-size:15px}
+  table{width:100%;border-collapse:collapse;font-size:13px}th,td{border:1px solid #c9d4df;padding:7px 8px;text-align:left;vertical-align:top}
+  th{background:#eaf2f9}td:first-child{width:28px;text-align:center;font-weight:700}.bx{width:34px}.none{text-align:center;color:#666;padding:18px}
+  .bar{position:sticky;top:0;background:#fff;padding:8px 0 12px;display:flex;gap:10px;align-items:center}.bar button{font:inherit;padding:8px 16px;border:0;border-radius:10px;background:#0a5c99;color:#fff;cursor:pointer}
+  @media print{.bar{display:none}body{padding:0}}</style></head><body>
+  <div class="bar"><button onclick="print()">🖨️ Print / Save as PDF</button><span>${total} reservation${total===1?'':'s'}</span></div>${pages.join('')}</body></html>`);
+  w.document.close(); setTimeout(()=>{try{w.focus();w.print()}catch(_){}},400);
+};
 function renderClosures(){
   const c=[...(data.closures||[])].sort((a,b)=>a.from.localeCompare(b.from)).filter(x=>x.to>=data.today);
   $('vacCount').textContent=c.length?c.length+' active':'';
@@ -179,6 +223,7 @@ function render(){
   $('mode').className='pill'+(data.whatsappLive?' live':'');
   $('stats').innerHTML=[
     [a.filter(x=>x.date===today&&x.status!=='cancelled').length,'Today'],
+    [a.filter(x=>x.date===addD(today,1)&&x.status!=='cancelled').length,'Tomorrow'],
     [a.filter(x=>x.date>=today&&x.status==='booked').length,'Upcoming'],
     [a.filter(x=>x.status==='missed'&&x.date>=wkS).length,'Missed (7 days)'],
     [a.filter(x=>x.status==='missed'&&!x.recovered).length,'Awaiting rebook']
@@ -187,12 +232,18 @@ function render(){
   $('tabs').querySelectorAll('button').forEach(b=>b.onclick=()=>{tab=b.dataset.t;render()});
   const list=view(), box=$('list'); box.innerHTML='';
   if(!list.length){box.innerHTML='<div class="empty">Nothing here.</div>';return}
-  let lastB=null;
+  // group by day + branch; number the reservations inside each group in booking order
+  const gk=x=>x.date+'|'+x.branch, groups={};
+  for(const x of list) (groups[gk(x)]=groups[gk(x)]||[]).push(x);
+  for(const k in groups) groups[k].sort((a,b)=>String(a.createdAt||'').localeCompare(String(b.createdAt||'')));
+  const numOf=new Map(); let lastK=null;
+  for(const k in groups){let n=0;for(const x of groups[k]){numOf.set(x.id,x.status==='cancelled'?null:++n)}}
+  if(['today','tomorrow'].includes(tab)){const tot=list.filter(x=>x.status!=='cancelled').length;const s=document.createElement('div');s.className='daysum';s.textContent=`${tab==='today'?'Today':'Tomorrow'} (${fmtD(tab==='today'?today:addD(today,1))}): ${tot} reservation${tot===1?'':'s'}`;box.appendChild(s)}
   for(const x of list){
-    if(fs==='branch'&&x.branch!==lastB){lastB=x.branch;const g=document.createElement('h2');g.className='grp';g.textContent=branches[x.branch]||x.branch;box.appendChild(g)}
+    if(gk(x)!==lastK){lastK=gk(x);const g=document.createElement('h2');g.className='grp';const live=groups[lastK].filter(y=>y.status!=='cancelled').length;g.textContent=`${fmtD(x.date)} · ${branches[x.branch]||x.branch}: ${live} reservation${live===1?'':'s'}`;box.appendChild(g)}
     const el=document.createElement('div'); el.className='card';
     const left=document.createElement('div');
-    const h=document.createElement('h3'); h.textContent=x.name;
+    const h=document.createElement('h3'); const nm=numOf.get(x.id); const no=document.createElement('span'); no.className='no'+(nm?'':' off'); no.textContent=nm?nm:'–'; h.append(no,document.createTextNode(x.name));
     const bd=document.createElement('span'); bd.className='badge b-'+x.status; bd.textContent=x.status+(x.recovered?' · rebooked':'');
     if(x.closed){bd.textContent+=' · clinic closed';bd.style.background='#fde8e8';bd.style.color='#9b1c1c'}
     h.appendChild(bd);
